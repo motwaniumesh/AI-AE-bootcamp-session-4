@@ -12,6 +12,8 @@ A FastAPI application that enables Slalom consultants to register their capabili
 - Register consultant expertise and availability
 - Track skill levels and certifications
 - Manage capability capacity and team assignments
+- Authenticate as consultant or practice lead
+- Restrict consultant actions so only practice leads can remove other consultants
 
 ## Getting Started
 
@@ -37,8 +39,24 @@ A FastAPI application that enables Slalom consultants to register their capabili
 | Method | Endpoint                                                          | Description                                                         |
 | ------ | ----------------------------------------------------------------- | ------------------------------------------------------------------- |
 | GET    | `/capabilities`                                                   | Get all capabilities with details and current consultant assignments |
+| POST   | `/auth/login`                                                     | Authenticate and receive session token                              |
+| GET    | `/auth/me`                                                        | Get active user profile from bearer token                           |
+| POST   | `/auth/logout`                                                    | End active session                                                  |
 | POST   | `/capabilities/{capability_name}/register?email=consultant@slalom.com` | Register consultant for a capability                     |
 | DELETE | `/capabilities/{capability_name}/unregister?email=consultant@slalom.com` | Unregister consultant from a capability              |
+
+## Demo Login Accounts
+
+Use these accounts from the login modal:
+
+- Practice Lead: `sara.lead` / `lead123`
+- Consultant: `alice.smith` / `consult123`
+- Consultant: `bob.johnson` / `consult123`
+
+Permission rules:
+
+- Practice leads can register/unregister anyone.
+- Consultants can only register/unregister themselves.
 
 ## Data Model
 
