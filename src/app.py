@@ -8,11 +8,19 @@ capabilities and manage consulting expertise across the organization.
 from fastapi import FastAPI, HTTPException
 from fastapi.staticfiles import StaticFiles
 from fastapi.responses import RedirectResponse
+from fastapi import Header
+from pydantic import BaseModel
 import os
 from pathlib import Path
+import uuid
 
 app = FastAPI(title="Slalom Capabilities Management API",
               description="API for managing consulting capabilities and consultant expertise")
+
+
+class LoginRequest(BaseModel):
+    username: str
+    password: str
 
 # Mount the static files directory
 current_dir = Path(__file__).parent
@@ -105,6 +113,51 @@ capabilities = {
 }
 
 
+# In-memory user store for demo purposes only.
+users = {
+    "sara.lead": {
+        "password": "lead123",
+        "role": "practice_lead",
+        "email": "sara.lead@slalom.com",
+        "name": "Sara Lead"
+    },
+    "alice.smith": {
+        "password": "consult123",
+        "role": "consultant",
+        "email": "alice.smith@slalom.com",
+        "name": "Alice Smith"
+    },
+    "bob.johnson": {
+        "password": "consult123",
+        "role": "consultant",
+        "email": "bob.johnson@slalom.com",
+        "name": "Bob Johnson"
+    }
+}
+
+# session token -> username
+sessions = {}
+
+
+def get_current_user(authorization: str | None):
+    if not authorization or not authorization.startswith("Bearer "):
+        raise HTTPException(status_code=401, detail="Authentication required")
+
+    token = authorization.split(" ", 1)[1].strip()
+    username = sessions.get(token)
+
+    if not username or username not in users:
+        raise HTTPException(status_code=401, detail="Invalid or expired session")
+
+    user = users[username]
+    return {
+        "username": username,
+        "email": user["email"],
+        "role": user["role"],
+        "name": user["name"]
+    }
+
+
 @app.get("/")
 def root():
     return RedirectResponse(url="/static/index.html")
@@ -115,9 +168,52 @@ def get_capabilities():
     return capabilities
 
 
+@app.post("/auth/login")
+def login(payload: LoginRequest):
+    user = users.get(payload.username)
+
+    if not user or user["password"] != payload.password:
+        raise HTTPException(status_code=401, detail="Invalid username or password")
+
+    token = str(uuid.uuid4())
+    sessions[token] = payload.username
+
+    return {
+        "token": token,
+        "user": {
+            "username": payload.username,
+            "email": user["email"],
+            "role": user["role"],
+            "name": user["name"]
+        }
+    }
+
+
+@app.get("/auth/me")
+def auth_me(authorization: str | None = Header(default=None)):
+    return get_current_user(authorization)
+
+
+@app.post("/auth/logout")
+def logout(authorization: str | None = Header(default=None)):
+    user = get_current_user(authorization)
+    token = authorization.split(" ", 1)[1].strip()
+    sessions.pop(token, None)
+    return {"message": f"Logged out {user['username']}"}
+
+
 @app.post("/capabilities/{capability_name}/register")
-def register_for_capability(capability_name: str, email: str):
+def register_for_capability(capability_name: str, email: str,
+                            authorization: str | None = Header(default=None)):
     """Register a consultant for a capability"""
+    current_user = get_current_user(authorization)
+
+    if current_user["role"] != "practice_lead" and email != current_user["email"]:
+        raise HTTPException(
+            status_code=403,
+            detail="Consultants can only register themselves"
+        )
+
     # Validate capability exists
     if capability_name not in capabilities:
         raise HTTPException(status_code=404, detail="Capability not found")
@@ -138,8 +234,17 @@ def register_for_capability(capability_name: str, email: str):
 
 
 @app.delete("/capabilities/{capability_name}/unregister")
-def unregister_from_capability(capability_name: str, email: str):
+def unregister_from_capability(capability_name: str, email: str,
+                               authorization: str | None = Header(default=None)):
     """Unregister a consultant from a capability"""
+    current_user = get_current_user(authorization)
+
+    if current_user["role"] != "practice_lead" and email != current_user["email"]:
+        raise HTTPException(
+            status_code=403,
+            detail="Only practice leads can unregister other consultants"
+        )
+
     # Validate capability exists
     if capability_name not in capabilities:
         raise HTTPException(status_code=404, detail="Capability not found")
